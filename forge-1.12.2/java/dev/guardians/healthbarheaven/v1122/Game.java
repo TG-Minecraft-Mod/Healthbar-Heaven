@@ -4,7 +4,9 @@ import dev.guardians.healthbarheaven.core.Bridge;
 import dev.guardians.healthbarheaven.core.Config;
 import dev.guardians.healthbarheaven.core.Group;
 import dev.guardians.healthbarheaven.core.HealthbarHeaven;
+import dev.guardians.healthbarheaven.core.Look;
 import dev.guardians.healthbarheaven.core.Projection;
+import dev.guardians.healthbarheaven.core.Style;
 import dev.guardians.healthbarheaven.core.Target;
 import java.io.File;
 import java.nio.ByteBuffer;
@@ -12,6 +14,7 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -39,10 +42,17 @@ import org.lwjgl.input.Keyboard;
 public final class Game implements Bridge {
     private static final int SIGHT_TICKS = 3;
     private static final int PROJECTION_MATRIX = 2983, MODELVIEW_MATRIX = 2982;
+    private static final int FLAG_BOSS = 1, FLAG_NEUTRAL = 2;
 
     public static final KeyBinding KEY = new KeyBinding(HealthbarHeaven.KEY_NAME, Keyboard.KEY_SEMICOLON, "key.categories.misc");
     private static final Projection VIEW = new Projection();
-    private static final Map<Integer, Boolean> SIGHT = new HashMap<Integer, Boolean>();
+    private static final float[] PROJ_BUF = new float[16];
+    private static final float[] VIEW_BUF = new float[16];
+    private static final Map<Class<?>, Integer> TYPE_FLAGS = new IdentityHashMap<Class<?>, Integer>();
+    private static final List<Target> TARGETS = new ArrayList<Target>();
+    private static final List<Target> TARGET_POOL = new ArrayList<Target>();
+    private static Map<Integer, Boolean> sight = new HashMap<Integer, Boolean>();
+    private static Map<Integer, Boolean> nextSight = new HashMap<Integer, Boolean>();
     private static final FloatBuffer BUFFER = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private static Vec3d eye = Vec3d.ZERO;
     private static boolean ready;
@@ -73,7 +83,8 @@ public final class Game implements Bridge {
         if (mc.world != lastWorld) {
             lastWorld = mc.world;
             ready = false;
-            SIGHT.clear();
+            sight.clear();
+            nextSight.clear();
             HealthbarHeaven.OVERLAY.clear();
         }
         if (!ready || mc.world == null || mc.player == null || !HealthbarHeaven.config().enabled) return;
@@ -89,14 +100,13 @@ public final class Game implements Bridge {
         VIEW.camX = camera.lastTickPosX + (camera.posX - camera.lastTickPosX) * partial;
         VIEW.camY = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * partial;
         VIEW.camZ = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * partial;
-        VIEW.set(matrix(PROJECTION_MATRIX), null, matrix(MODELVIEW_MATRIX),
+        VIEW.set(matrix(PROJECTION_MATRIX, PROJ_BUF), null, matrix(MODELVIEW_MATRIX, VIEW_BUF),
             (float) size.getScaledWidth_double(), (float) size.getScaledHeight_double());
         eye = ActiveRenderInfo.projectViewFromEntity(camera, partial);
         ready = true;
     }
 
-    private static float[] matrix(int which) {
-        float[] m = new float[16];
+    private static float[] matrix(int which, float[] m) {
         BUFFER.clear();
         GlStateManager.getFloat(which, BUFFER);
         BUFFER.rewind();
@@ -129,17 +139,34 @@ public final class Game implements Bridge {
     }
 
     private static List<Target> targets(Minecraft mc, Config cfg, float partial) {
-        List<Target> list = new ArrayList<Target>();
+        TARGETS.clear();
+        int pooled = 0;
+        boolean checkLooking = cfg.when == Config.When.LOOKING;
         double nearest = Double.MAX_VALUE;
         Target lookingTarget = null;
-        Vec3d dir = mc.player.getLook(partial);
-        Vec3d to = eye.add(dir.x * cfg.distance, dir.y * cfg.distance, dir.z * cfg.distance);
+        Vec3d to = null;
+        if (checkLooking) {
+            Vec3d dir = mc.player.getLook(partial);
+            to = eye.add(dir.x * cfg.distance, dir.y * cfg.distance, dir.z * cfg.distance);
+        }
+        double maxDist2 = (double) cfg.distance * cfg.distance;
         for (Entity e : mc.world.loadedEntityList) {
-            if (!wanted(mc, cfg, e)) continue;
+            if (!wanted(mc, cfg, e, maxDist2)) continue;
             EntityLivingBase l = (EntityLivingBase) e;
-            Target t = new Target();
+            Group g = group(l, cfg);
+            Look look = cfg.look(g);
+            if (!look.shown) continue;
+            Target t;
+            if (pooled < TARGET_POOL.size()) {
+                t = TARGET_POOL.get(pooled++);
+            } else {
+                t = new Target();
+                TARGET_POOL.add(t);
+                pooled++;
+            }
             t.id = e.getEntityId();
-            t.name = e.getName();
+            t.group = g;
+            t.name = (look.showName || look.style == Style.FRAME) ? e.getName() : "";
             t.health = l.getHealth();
             t.max = l.getMaxHealth();
             t.absorb = l.getAbsorptionAmount();
@@ -147,13 +174,13 @@ public final class Game implements Bridge {
             t.y = e.lastTickPosY + (e.posY - e.lastTickPosY) * partial + e.height;
             t.z = e.lastTickPosZ + (e.posZ - e.lastTickPosZ) * partial;
             t.hurt = l.hurtTime > 0;
-            t.group = group(l, cfg);
             t.hasNameTag = e instanceof EntityPlayer ? e != mc.player
                 : e.hasCustomName() && (e.getAlwaysRenderNameTag() || e == mc.pointedEntity);
-            Boolean seen = SIGHT.get(t.id);
-            if (seen == null) SIGHT.put(t.id, seen = sees(mc, l));
+            t.looking = false;
+            Boolean seen = sight.get(t.id);
+            if (seen == null) sight.put(t.id, seen = sees(mc, l));
             t.inSight = seen;
-            if (seen && e.getEntityBoundingBox().grow(0.2).calculateIntercept(eye, to) != null) {
+            if (checkLooking && seen && e.getEntityBoundingBox().grow(0.2).calculateIntercept(eye, to) != null) {
                 double d = distance2(e);
                 if (d < nearest) {
                     nearest = d;
@@ -162,9 +189,9 @@ public final class Game implements Bridge {
                     t.looking = true;
                 }
             }
-            list.add(t);
+            TARGETS.add(t);
         }
-        return list;
+        return TARGETS;
     }
 
     private static double distance2(Entity e) {
@@ -172,13 +199,22 @@ public final class Game implements Bridge {
         return dx * dx + dy * dy + dz * dz;
     }
 
-    private static String id(Entity e) {
+    private static int typeFlags(Entity e) {
+        Class<?> cls = e.getClass();
+        Integer cached = TYPE_FLAGS.get(cls);
+        if (cached != null) return cached;
         ResourceLocation key = EntityList.getKey(e);
-        return key == null ? "" : key.getPath();
+        String id = key == null ? "" : key.getPath();
+        int flags = 0;
+        if (id.equals("ender_dragon") || id.equals("wither")) flags |= FLAG_BOSS;
+        if (Group.isNeutralId(id)) flags |= FLAG_NEUTRAL;
+        TYPE_FLAGS.put(cls, flags);
+        return flags;
     }
 
-    private static boolean wanted(Minecraft mc, Config cfg, Entity e) {
+    private static boolean wanted(Minecraft mc, Config cfg, Entity e, double maxDist2) {
         if (!(e instanceof EntityLivingBase) || e instanceof EntityArmorStand || !e.isEntityAlive()) return false;
+        if (distance2(e) > maxDist2) return false;
         if (e instanceof EntityPlayer && ((EntityPlayer) e).isSpectator()) return false;
         EntityLivingBase l = (EntityLivingBase) e;
         if (l.getMaxHealth() <= 0 || l.getHealth() <= 0) return false;
@@ -187,18 +223,14 @@ public final class Game implements Bridge {
         } else if (e == mc.player.getRidingEntity() || e.isInvisibleToPlayer(mc.player) || e.isInvisible()) {
             return false;
         }
-        if (distance2(e) > (double) cfg.distance * cfg.distance) return false;
-        if (!cfg.showBosses) {
-            String id = id(e);
-            if (id.equals("ender_dragon") || id.equals("wither")) return false;
-        }
+        if (!cfg.showBosses && (typeFlags(e) & FLAG_BOSS) != 0) return false;
         return true;
     }
 
     private static Group group(EntityLivingBase e, Config cfg) {
         if (e instanceof EntityPlayer) return Group.PLAYER;
         if (cfg.angryIsHostile && angry(e)) return Group.HOSTILE;
-        if (Group.isNeutralId(id(e))) return Group.NEUTRAL;
+        if ((typeFlags(e) & FLAG_NEUTRAL) != 0) return Group.NEUTRAL;
         return e instanceof IMob ? Group.HOSTILE : Group.PASSIVE;
     }
 
@@ -211,15 +243,20 @@ public final class Game implements Bridge {
     /** Checks a third of the mobs every tick, which is plenty and keeps crowds cheap. */
     private static void updateSight(Minecraft mc) {
         Config cfg = HealthbarHeaven.config();
-        Map<Integer, Boolean> next = new HashMap<Integer, Boolean>();
+        double maxDist2 = (double) cfg.distance * cfg.distance;
+        nextSight.clear();
         for (Entity e : mc.world.loadedEntityList) {
-            if (!wanted(mc, cfg, e)) continue;
-            Boolean old = SIGHT.get(e.getEntityId());
-            boolean due = (e.getEntityId() + ticks) % SIGHT_TICKS == 0;
-            next.put(e.getEntityId(), old == null || due ? sees(mc, e) : old);
+            if (!wanted(mc, cfg, e, maxDist2)) continue;
+            EntityLivingBase l = (EntityLivingBase) e;
+            if (!cfg.look(group(l, cfg)).shown) continue;
+            int id = e.getEntityId();
+            Boolean old = sight.get(id);
+            boolean due = (id + ticks) % SIGHT_TICKS == 0;
+            nextSight.put(id, old == null || due ? sees(mc, e) : old);
         }
-        SIGHT.clear();
-        SIGHT.putAll(next);
+        Map<Integer, Boolean> swap = sight;
+        sight = nextSight;
+        nextSight = swap;
     }
 
     private static boolean sees(Minecraft mc, Entity e) {

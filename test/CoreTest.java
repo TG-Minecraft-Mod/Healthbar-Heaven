@@ -142,8 +142,11 @@ public final class CoreTest {
         check("amount 20", Bars.amount(20).equals("20"));
         check("amount 17.5", Bars.amount(17.5f).equals("17.5"));
         check("amount .02", Bars.amount(0.02f).equals("0.1"));
+        check("amount 0", Bars.amount(0).equals("0"));
+        check("amount 99.96", Bars.amount(99.96f).equals("100"));
         check("amount 12345", Bars.amount(12345).equals("12.3k"));
         check("amount 4.5M", Bars.amount(4500000).equals("4.5M"));
+        check("fit zero width", Bars.fit(new Picture(10, 10, 1), "LongName", 0).equals(""));
         check("cells full", Bars.cells(1) == 10);
         check("cells tiny", Bars.cells(0.001f) == 0 || Bars.cells(0.001f) == 1);
         check("cells tiny lit", Bars.cells(0.01f) == 1);
@@ -190,6 +193,10 @@ public final class CoreTest {
         check("no pop at start", m.pops.isEmpty());
         m.update(14, 20, 0.02f);
         check("pop on hit", m.pops.size() == 1 && m.pops.get(0).amount == -6 && m.trail > 19);
+        for (int i = 0; i < 10; i++) m.update(14 - (i % 2), 20, 0.02f);
+        boolean alternates = true;
+        for (int i = 1; i < m.pops.size(); i++) alternates &= (m.pops.get(i).lane % 2) != (m.pops.get(i - 1).lane % 2);
+        check("pop lanes alternate past cap", m.pops.size() == 6 && alternates);
         for (int i = 0; i < 100; i++) m.update(14, 20, 0.02f);
         check("pop ends, trail lands", m.pops.isEmpty() && m.trail == 14);
 
@@ -227,6 +234,34 @@ public final class CoreTest {
         pic.fills = 0;
         o.render(pic, c, list, p, 420000000L);
         check("hidden behind walls", pic.fills == 0);
+
+        // Off-screen mobs to the sides must not steal maxBars slots from an on-screen mob ahead.
+        list.clear();
+        for (int i = 0; i < c.maxBars + 5; i++) {
+            Target side = new Target();
+            side.id = 200 + i;
+            side.group = Group.HOSTILE;
+            side.name = "Side";
+            side.max = side.health = 20;
+            side.inSight = true;
+            side.x = (i % 2 == 0 ? 50 : -50);
+            side.y = 0;
+            side.z = 2;
+            list.add(side);
+        }
+        Target ahead = new Target();
+        ahead.id = 999;
+        ahead.group = Group.HOSTILE;
+        ahead.name = "Ahead";
+        ahead.max = ahead.health = 20;
+        ahead.inSight = true;
+        ahead.x = 0;
+        ahead.y = 0;
+        ahead.z = 10;
+        list.add(ahead);
+        pic.fills = 0;
+        o.render(pic, c, list, p, 440000000L);
+        check("off-screen mobs culled, ahead shown", pic.fills > 0 && pic.fills < 20);
     }
 
     static void styles(File out) throws Exception {

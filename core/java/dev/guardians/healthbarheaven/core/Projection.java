@@ -1,45 +1,78 @@
 package dev.guardians.healthbarheaven.core;
 
+import java.util.Arrays;
+
 /** Turns a place in the world into a place on the screen. */
 public final class Projection {
     public double camX, camY, camZ;
     /** Column-major: clip = m * (world - camera). */
     private final double[] m = new double[16];
+    private final double[] a = new double[16];
+    private final double[] b = new double[16];
+    private final double[] c = new double[16];
     private float width, height;
+    private double verticalZoom;
     /** Results of the last {@link #project}. */
     public float x, y, depth;
+
+    public float width() {
+        return width;
+    }
+
+    public float height() {
+        return height;
+    }
 
     /** From the numbers every version before 26.1 has. {@code bob} is column-major, or null when there is none. */
     public void set(double fovDegrees, float yaw, float pitch, float[] bob, float width, float height) {
         double t = 1 / Math.tan(Math.toRadians(fovDegrees) / 2);
-        double[] proj = new double[16];
-        proj[0] = t * height / width;
-        proj[5] = t;
-        proj[10] = -1;
-        proj[11] = -1;
-        proj[14] = -0.1;
+        Arrays.fill(a, 0);
+        a[0] = t * height / width;
+        a[5] = t;
+        a[10] = -1;
+        a[11] = -1;
+        a[14] = -0.1;
         double p = Math.toRadians(pitch), y = Math.toRadians(yaw + 180);
         double cp = Math.cos(p), sp = Math.sin(p), cy = Math.cos(y), sy = Math.sin(y);
-        double[] view = {
-            cy, sp * sy, -cp * sy, 0,
-            0, cp, sp, 0,
-            sy, -sp * cy, cp * cy, 0,
-            0, 0, 0, 1
-        };
-        double[] a = proj;
-        if (bob != null) a = mul(proj, bob);
-        System.arraycopy(mul(a, view), 0, m, 0, 16);
-        this.width = width;
-        this.height = height;
+        double[] left = a;
+        if (bob != null) {
+            widen(bob, b);
+            mul(a, b, c);
+            left = c;
+        }
+        Arrays.fill(b, 0);
+        b[0] = cy;
+        b[1] = sp * sy;
+        b[2] = -cp * sy;
+        b[5] = cp;
+        b[6] = sp;
+        b[8] = sy;
+        b[9] = -sp * cy;
+        b[10] = cp * cy;
+        b[15] = 1;
+        mul(left, b, m);
+        finish(width, height);
     }
 
     /** From ready-made matrices, all column-major. {@code bob} may be null. */
     public void set(float[] proj, float[] bob, float[] view, float width, float height) {
-        double[] a = widen(proj);
-        if (bob != null) a = mul(a, bob);
-        System.arraycopy(mul(a, view), 0, m, 0, 16);
+        widen(proj, a);
+        double[] left = a;
+        if (bob != null) {
+            widen(bob, b);
+            mul(a, b, c);
+            left = c;
+        }
+        widen(view, b);
+        mul(left, b, m);
+        finish(width, height);
+    }
+
+    private void finish(float width, float height) {
         this.width = width;
         this.height = height;
+        // The length of the vertical row is the zoom of the projection.
+        verticalZoom = Math.sqrt(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]) * height / 2;
     }
 
     /** False when the point is behind the camera. */
@@ -57,30 +90,19 @@ public final class Projection {
 
     /** Screen units that one block covers at the last projected depth. */
     public float unitsPerBlock() {
-        // The length of the vertical row is the zoom of the projection.
-        double zoom = Math.sqrt(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]);
-        return (float) (zoom * height / 2 / depth);
+        return (float) (verticalZoom / depth);
     }
 
-    private static double[] mul(double[] a, float[] b) {
-        return mul(a, widen(b));
-    }
-
-    private static double[] mul(double[] a, double[] b) {
-        double[] r = new double[16];
-        for (int c = 0; c < 4; c++) {
-            for (int i = 0; i < 4; i++) {
-                double s = 0;
-                for (int k = 0; k < 4; k++) s += a[k * 4 + i] * b[c * 4 + k];
-                r[c * 4 + i] = s;
+    private static void mul(double[] x, double[] y, double[] out) {
+        for (int col = 0; col < 4; col++) {
+            int c4 = col * 4;
+            for (int row = 0; row < 4; row++) {
+                out[c4 + row] = x[row] * y[c4] + x[4 + row] * y[c4 + 1] + x[8 + row] * y[c4 + 2] + x[12 + row] * y[c4 + 3];
             }
         }
-        return r;
     }
 
-    private static double[] widen(float[] f) {
-        double[] d = new double[16];
-        for (int i = 0; i < 16; i++) d[i] = f[i];
-        return d;
+    private static void widen(float[] f, double[] out) {
+        for (int i = 0; i < 16; i++) out[i] = f[i];
     }
 }

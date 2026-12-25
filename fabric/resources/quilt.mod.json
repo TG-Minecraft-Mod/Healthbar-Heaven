@@ -17,7 +17,7 @@
     },
     "depends": [
       { "id": "quilt_loader", "versions": ">=0.26.0" },
-      { "id": "minecraft", "versions": ">=26.1 <26.5" }
+      { "id": "minecraft", "versions": ">=26.1- <26.5-" }
     ]
   },
   "minecraft": { "environment": "client" },

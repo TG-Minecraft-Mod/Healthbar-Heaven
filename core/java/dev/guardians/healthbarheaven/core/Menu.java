@@ -29,6 +29,7 @@ public final class Menu {
     private final Host host;
     private final Overlay.Memory preview = new Overlay.Memory();
     private final float[] hsb = new float[3];
+    private final Look[] miniLooks = new Look[GENERAL];
 
     private int tab = lastTab;
     private Group group = Group.values()[Math.min(lastTab, GENERAL - 1)];
@@ -730,7 +731,8 @@ public final class Menu {
                 boolean on = l.style == s;
                 c.fill(x1, y, x2, y + 27, on ? 0xFF000000 | l.color : over(x1, y, x2 - x1, 27) ? 0xFF4A5060 : LINE);
                 c.fill(x1 + 1, y + 1, x2 - 1, y + 26, on ? 0xFF2C303A : CARD);
-                Look mini = new Look(group);
+                Look mini = miniLooks[group.ordinal()];
+                if (mini == null) mini = miniLooks[group.ordinal()] = new Look(group);
                 mini.copyShapeFrom(l);
                 mini.color = l.color;
                 mini.style = s;

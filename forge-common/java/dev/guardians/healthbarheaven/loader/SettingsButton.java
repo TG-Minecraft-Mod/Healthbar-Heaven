@@ -32,12 +32,31 @@ public final class SettingsButton {
     public static void add(Object context) {
         try {
             if (context == null) context = first(HOLDERS).getMethod("get").invoke(null);
+            boolean client = isClient();
             Class<?> type = first(SCREENS);
-            if (type == null) old(context);
-            else register(context, type, type, screens(type));
+            if (type == null) old(context, client);
+            else if (client) register(context, type, type, screens(type));
         } catch (Throwable e) {
             System.out.println("[Healthbar Heaven] No Config button in the mod list here (" + e + "). The settings key still works.");
         }
+    }
+
+    private static boolean isClient() {
+        for (String name : new String[]{"net.neoforged.fml.loading.FMLEnvironment", "net.minecraftforge.fml.loading.FMLEnvironment"}) {
+            try {
+                Class<?> env = Class.forName(name);
+                Object dist;
+                try {
+                    dist = env.getMethod("getDist").invoke(null);
+                } catch (NoSuchMethodException old) {
+                    dist = env.getField("dist").get(null);
+                }
+                return "CLIENT".equals(((Enum<?>) dist).name());
+            } catch (Throwable next) {
+                // Another loader or version.
+            }
+        }
+        return true;
     }
 
     private static Class<?> first(String[] names) {
@@ -88,10 +107,10 @@ public final class SettingsButton {
     }
 
     /** Forge 1.16.5 had fixed places instead of classes, and wants to hear that servers do not need the mod. */
-    private static void old(Object context) throws Exception {
+    private static void old(Object context, boolean client) throws Exception {
         Class<?> point = Class.forName("net.minecraftforge.fml.ExtensionPoint");
         Field screen = point.getField("CONFIGGUIFACTORY"), server = point.getField("DISPLAYTEST");
-        register(context, point, screen.get(null), TWO);
+        if (client) register(context, point, screen.get(null), TWO);
         Object any = Class.forName("org.apache.commons.lang3.tuple.Pair").getMethod("of", Object.class, Object.class)
             .invoke(null, new Supplier<String>() {
                 @Override
