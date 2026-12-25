@@ -63,7 +63,7 @@ public final class Look {
         String k = group.name().toLowerCase(java.util.Locale.ROOT) + ".";
         p.setProperty(k + "shown", String.valueOf(shown));
         p.setProperty(k + "style", style.name());
-        p.setProperty(k + "color", String.format("%06X", color & 0xFFFFFF));
+        p.setProperty(k + "color", String.format(java.util.Locale.ROOT, "%06X", color & 0xFFFFFF));
         p.setProperty(k + "color_by_health", String.valueOf(colorByHealth));
         p.setProperty(k + "height", String.valueOf(height));
         p.setProperty(k + "size", String.valueOf(size));

@@ -4,6 +4,7 @@ import dev.guardians.healthbarheaven.core.Bridge;
 import dev.guardians.healthbarheaven.core.Config;
 import dev.guardians.healthbarheaven.core.Group;
 import dev.guardians.healthbarheaven.core.HealthbarHeaven;
+import dev.guardians.healthbarheaven.core.IntFlags;
 import dev.guardians.healthbarheaven.core.Look;
 import dev.guardians.healthbarheaven.core.Projection;
 import dev.guardians.healthbarheaven.core.Style;
@@ -11,7 +12,6 @@ import dev.guardians.healthbarheaven.core.Target;
 import dev.guardians.healthbarheaven.mixin.mc.GameRendererMixin;
 import java.io.File;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,14 +63,17 @@ public final class Game implements Bridge {
     private static final float[] PROJ_BUF = new float[16];
     private static final float[] BOB_BUF = new float[16];
     private static final float[] VIEW_BUF = new float[16];
+    //#if MC>=1.15
+    private static final PoseStack BOB_POSE = new PoseStack();
+    //#endif
     //#if MC<1.19.3
     private static final FloatBuffer BOB_BUFFER = BufferUtils.createFloatBuffer(16);
     //#endif
     private static final Map<EntityType<?>, Integer> TYPE_FLAGS = new IdentityHashMap<EntityType<?>, Integer>();
     private static final List<Target> TARGETS = new ArrayList<Target>();
     private static final List<Target> TARGET_POOL = new ArrayList<Target>();
-    private static Map<Integer, Boolean> sight = new HashMap<Integer, Boolean>();
-    private static Map<Integer, Boolean> nextSight = new HashMap<Integer, Boolean>();
+    private static IntFlags sight = new IntFlags();
+    private static IntFlags nextSight = new IntFlags();
     private static Object lastLevel;
     private static int ticks;
     private static boolean broken;
@@ -119,6 +122,8 @@ public final class Game implements Bridge {
             lastLevel = mc.level;
             sight.clear();
             nextSight.clear();
+            TARGETS.clear();
+            TARGET_POOL.clear();
             HealthbarHeaven.OVERLAY.clear();
         }
         if (mc.level == null || mc.player == null || !HealthbarHeaven.config().enabled) return;
@@ -154,53 +159,96 @@ public final class Game implements Bridge {
 
     // ---------------------------------------------------------------- drawing
 
+    private static boolean canDraw(Minecraft mc, Config cfg) {
+        // The settings show their own preview; bars behind it would only distract.
+        return !broken && cfg.enabled && mc.level != null && mc.player != null
+            && !hudHidden(mc) && !(screen(mc) instanceof MenuScreen);
+    }
+
     //#if MC<1.16
     public static void hud(float partial) {
-        draw(new GuiCanvas(Minecraft.getInstance().font), partial);
+        Minecraft mc = Minecraft.getInstance();
+        Config cfg = HealthbarHeaven.config();
+        if (!canDraw(mc, cfg)) return;
+        draw(mc, cfg, null, partial);
     }
     //#endif
     //#if MC>=1.16 && MC<1.20
     public static void hud(PoseStack pose, float partial) {
-        draw(new GuiCanvas(Minecraft.getInstance().font, pose), partial);
+        Minecraft mc = Minecraft.getInstance();
+        Config cfg = HealthbarHeaven.config();
+        if (!canDraw(mc, cfg)) return;
+        draw(mc, cfg, pose, partial);
     }
     //#endif
-    //#if MC>=1.20 && MC<1.21.2
+    //#if MC>=1.20 && MC<26.1
     public static void hud(GuiGraphics g, float partial) {
-        g.drawManaged(() -> draw(new GuiCanvas(Minecraft.getInstance().font, g), partial));
-    }
-    //#endif
-    //#if MC>=1.21.2 && MC<26.1
-    public static void hud(GuiGraphics g, float partial) {
-        draw(new GuiCanvas(Minecraft.getInstance().font, g), partial);
+        Minecraft mc = Minecraft.getInstance();
+        Config cfg = HealthbarHeaven.config();
+        if (!canDraw(mc, cfg)) return;
+        draw(mc, cfg, g, partial);
     }
     //#endif
     //#if MC>=26.1
     public static void hud(GuiGraphicsExtractor g, float partial) {
-        draw(new GuiCanvas(Minecraft.getInstance().font, g), partial);
+        Minecraft mc = Minecraft.getInstance();
+        Config cfg = HealthbarHeaven.config();
+        if (!canDraw(mc, cfg)) return;
+        draw(mc, cfg, g, partial);
     }
     //#endif
 
-    private static void draw(GuiCanvas c, float partial) {
-        if (broken) return;
-        Minecraft mc = Minecraft.getInstance();
-        Config cfg = HealthbarHeaven.config();
-        if (!cfg.enabled || mc.level == null || mc.player == null || hudHidden(mc)) return;
-        // The settings show their own preview; bars behind it would only distract.
-        if (screen(mc) instanceof MenuScreen) return;
+    //#if MC<1.16
+    private static void draw(Minecraft mc, Config cfg, Object unused, float partial) {
+    //#endif
+    //#if MC>=1.16 && MC<1.20
+    private static void draw(Minecraft mc, Config cfg, PoseStack pose, float partial) {
+    //#endif
+    //#if MC>=1.20 && MC<26.1
+    private static void draw(Minecraft mc, Config cfg, GuiGraphics g, float partial) {
+    //#endif
+    //#if MC>=26.1
+    private static void draw(Minecraft mc, Config cfg, GuiGraphicsExtractor g, float partial) {
+    //#endif
         try {
             if (!camera(mc, partial)) return;
             List<Target> targets = targets(mc, cfg, partial);
-            c.behind();
-            try {
-                HealthbarHeaven.OVERLAY.render(c, cfg, targets, VIEW, System.nanoTime());
-            } finally {
-                c.done();
-            }
+            if (targets.isEmpty() && !HealthbarHeaven.OVERLAY.hasMemories()) return;
+            //#if MC<1.16
+            GuiCanvas c = new GuiCanvas(mc.font);
+            //#endif
+            //#if MC>=1.16 && MC<1.20
+            GuiCanvas c = new GuiCanvas(mc.font, pose);
+            //#endif
+            //#if MC>=1.20 && MC<26.1
+            GuiCanvas c = new GuiCanvas(mc.font, g);
+            //#endif
+            //#if MC>=26.1
+            GuiCanvas c = new GuiCanvas(mc.font, g);
+            //#endif
+            //#if MC<1.20
+            renderOverlay(c, cfg, targets);
+            //#endif
+            //#if MC>=1.20 && MC<1.21.2
+            g.drawManaged(() -> renderOverlay(c, cfg, targets));
+            //#endif
+            //#if MC>=1.21.2
+            renderOverlay(c, cfg, targets);
+            //#endif
         } catch (RuntimeException e) {
             // A health bar is never worth a crash.
             broken = true;
             System.err.println("[Healthbar Heaven] Stopped drawing after an error:");
             e.printStackTrace();
+        }
+    }
+
+    private static void renderOverlay(GuiCanvas c, Config cfg, List<Target> targets) {
+        c.behind();
+        try {
+            HealthbarHeaven.OVERLAY.render(c, cfg, targets, VIEW, System.nanoTime());
+        } finally {
+            c.done();
         }
     }
 
@@ -245,14 +293,18 @@ public final class Game implements Bridge {
         //#if MC>=26.1
         CameraRenderState s = r.hbh$state().levelRenderState.cameraRenderState;
         if (!s.initialized || s.pos == null) return false;
-        PoseStack pose = new PoseStack();
-        r.hbh$bobHurt(s, pose);
-        if (mc.options.bobView().get()) r.hbh$bobView(s, pose);
+        BOB_POSE.pushPose();
+        try {
+            r.hbh$bobHurt(s, BOB_POSE);
+            if (mc.options.bobView().get()) r.hbh$bobView(s, BOB_POSE);
+            BOB_POSE.last().pose().get(BOB_BUF);
+        } finally {
+            BOB_POSE.popPose();
+        }
         VIEW.camX = s.pos.x;
         VIEW.camY = s.pos.y;
         VIEW.camZ = s.pos.z;
-        VIEW.set(s.projectionMatrix.get(PROJ_BUF), pose.last().pose().get(BOB_BUF),
-            s.viewRotationMatrix.get(VIEW_BUF), width, height);
+        VIEW.set(s.projectionMatrix.get(PROJ_BUF), BOB_BUF, s.viewRotationMatrix.get(VIEW_BUF), width, height);
         //#endif
         //#if MC<26.1
         Vec3 at = cameraPos(mc);
@@ -272,23 +324,27 @@ public final class Game implements Bridge {
         BOB_BUFFER.get(BOB_BUF);
         //#endif
         //#if MC>=1.15
-        PoseStack pose = new PoseStack();
-        r.hbh$bobHurt(pose, partial);
-        //#if MC<1.19
-        if (mc.options.bobView) r.hbh$bobView(pose, partial);
-        //#endif
-        //#if MC>=1.19
-        if (mc.options.bobView().get()) r.hbh$bobView(pose, partial);
-        //#endif
-        //#endif
-        //#if MC>=1.15 && MC<1.19.3
-        BOB_BUFFER.clear();
-        pose.last().pose().store(BOB_BUFFER);
-        BOB_BUFFER.rewind();
-        BOB_BUFFER.get(BOB_BUF);
-        //#endif
-        //#if MC>=1.19.3
-        pose.last().pose().get(BOB_BUF);
+        BOB_POSE.pushPose();
+        try {
+            r.hbh$bobHurt(BOB_POSE, partial);
+            //#if MC<1.19
+            if (mc.options.bobView) r.hbh$bobView(BOB_POSE, partial);
+            //#endif
+            //#if MC>=1.19
+            if (mc.options.bobView().get()) r.hbh$bobView(BOB_POSE, partial);
+            //#endif
+            //#if MC<1.19.3
+            BOB_BUFFER.clear();
+            BOB_POSE.last().pose().store(BOB_BUFFER);
+            BOB_BUFFER.rewind();
+            BOB_BUFFER.get(BOB_BUF);
+            //#endif
+            //#if MC>=1.19.3
+            BOB_POSE.last().pose().get(BOB_BUF);
+            //#endif
+        } finally {
+            BOB_POSE.popPose();
+        }
         //#endif
         //#if MC<1.21.11
         VIEW.set(fov, cam.getYRot(), cam.getXRot(), BOB_BUF, width, height);
@@ -341,10 +397,18 @@ public final class Game implements Bridge {
             t.hurt = l.hurtTime > 0;
             t.hasNameTag = nameTag(mc, e);
             t.looking = false;
-            Boolean seen = sight.get(t.id);
-            if (seen == null) {
-                if (from == null) from = new Vec3(VIEW.camX, VIEW.camY, VIEW.camZ);
-                sight.put(t.id, seen = sees(mc, from, l));
+            boolean seen;
+            if (cfg.when == Config.When.HURT && t.health >= t.max - 0.01f) {
+                seen = false;
+            } else {
+                byte cachedSight = sight.get(t.id);
+                if (cachedSight == IntFlags.ABSENT) {
+                    if (from == null) from = new Vec3(VIEW.camX, VIEW.camY, VIEW.camZ);
+                    seen = sees(mc, from, l);
+                    sight.put(t.id, seen);
+                } else {
+                    seen = cachedSight == IntFlags.TRUE;
+                }
             }
             t.inSight = seen;
             if (checkLooking && seen && e.getBoundingBox().inflate(0.2).clip(from, to).isPresent()) {
@@ -420,17 +484,19 @@ public final class Game implements Bridge {
         VIEW.camY = at.y;
         VIEW.camZ = at.z;
         double maxDist2 = (double) cfg.distance * cfg.distance;
+        boolean hurtOnly = cfg.when == Config.When.HURT;
         nextSight.clear();
         for (Entity e : mc.level.entitiesForRendering()) {
             if (!wanted(mc, cfg, e, maxDist2)) continue;
             LivingEntity l = (LivingEntity) e;
+            if (hurtOnly && l.getHealth() >= l.getMaxHealth() - 0.01f) continue;
             if (!cfg.look(group(l, cfg)).shown) continue;
             int id = e.getId();
-            Boolean old = sight.get(id);
+            byte old = sight.get(id);
             boolean due = (id + ticks) % SIGHT_TICKS == 0;
-            nextSight.put(id, old == null || due ? sees(mc, at, l) : old);
+            nextSight.put(id, old == IntFlags.ABSENT || due ? sees(mc, at, l) : old == IntFlags.TRUE);
         }
-        Map<Integer, Boolean> swap = sight;
+        IntFlags swap = sight;
         sight = nextSight;
         nextSight = swap;
     }
