@@ -4,6 +4,20 @@ Health bars above every mob and player, in eight styles. Animals, neutral mobs, 
 
 A client-side Minecraft mod for Fabric, Quilt, Forge and NeoForge.
 
+## Screenshots
+
+![Every group has its own look](docs/images/gallery-1-world.png)
+*Every group has its own look — hearts for animals, segments for neutral mobs, bars for monsters.*
+
+![Mix the styles](docs/images/gallery-2-styles.png)
+*Mix the styles — the same camp with other styles picked.*
+
+![Simple settings](docs/images/gallery-3-simple.png)
+*Simple settings — style, colour, height and size, with a live preview.*
+
+![Advanced settings](docs/images/gallery-4-advanced.png)
+*Advanced settings — a tab for each group, and every option.*
+
 ## Install
 
 1. Download the JAR that matches your loader and Minecraft version from [Releases](../../releases).
