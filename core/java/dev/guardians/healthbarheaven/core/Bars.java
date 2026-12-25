@@ -25,7 +25,7 @@ public final class Bars {
 
     // Precomputed 30x30 ring geometry: 0 = outside, 1 = border, 2 = arc.
     private static final byte[] RING_BASE = new byte[900];
-    private static final double[] RING_TURN = new double[900];
+    private static final float[] RING_TURN = new float[900];
     private static final int[] RING_LEFT = new int[30];
     private static final int[] RING_RIGHT = new int[30];
 
@@ -60,7 +60,7 @@ public final class Bars {
                 } else {
                     RING_BASE[idx] = 2;
                     double turn = Math.atan2(cx, -cy) / (Math.PI * 2);
-                    RING_TURN[idx] = turn < 0 ? turn + 1 : turn;
+                    RING_TURN[idx] = (float) (turn < 0 ? turn + 1 : turn);
                 }
             }
             RING_LEFT[row] = left;
@@ -269,7 +269,7 @@ public final class Bars {
     private static int ringKind(int idx, float f, float t) {
         byte base = RING_BASE[idx];
         if (base != 2) return base;
-        double turn = RING_TURN[idx];
+        float turn = RING_TURN[idx];
         return turn < f ? 4 : turn < t ? 3 : 2;
     }
 

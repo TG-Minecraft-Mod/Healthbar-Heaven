@@ -3,10 +3,7 @@ package dev.guardians.healthbarheaven.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 
 /** Draws every health bar in view and remembers recent damage. */
 public final class Overlay {
@@ -46,21 +43,24 @@ public final class Overlay {
             holdTrail -= dt;
             if (holdTrail <= 0) trail -= Math.max(max, 1) * dt * 1.2f;
             if (trail < now) trail = now;
-            for (Iterator<Pop> it = pops.iterator(); it.hasNext(); ) {
-                Pop p = it.next();
-                p.age += dt;
-                if (p.age > Pop.LIFE) it.remove();
+            if (!pops.isEmpty()) {
+                for (int i = pops.size() - 1; i >= 0; i--) {
+                    Pop p = pops.get(i);
+                    p.age += dt;
+                    if (p.age > Pop.LIFE) pops.remove(i);
+                }
             }
         }
 
         /** Floating "-4" and "+2" texts beside a bar whose top is at {@code top}. */
         void drawPops(Canvas c, float half, float top, float alpha) {
-            for (Pop p : pops) {
+            if (pops.isEmpty()) return;
+            for (int i = 0, n = pops.size(); i < n; i++) {
+                Pop p = pops.get(i);
                 float k = p.age / Pop.LIFE;
                 float a = alpha * (k < 0.6f ? 1 : (1 - k) / 0.4f);
-                String text = (p.amount < 0 ? "-" : "+") + Bars.amount(Math.abs(p.amount));
-                float side = p.lane % 2 == 0 ? half + 2 : -half - 2 - c.textWidth(text);
-                Bars.textAt(c, text, side, top - 14 * k, 1f, p.amount < 0 ? 0xFFD84D : 0x7DF08A, a);
+                float side = p.lane % 2 == 0 ? half + 2 : -half - 2 - c.textWidth(p.text);
+                Bars.textAt(c, p.text, side, top - 14 * k, 1f, p.amount < 0 ? 0xFFD84D : 0x7DF08A, a);
             }
         }
     }
@@ -69,11 +69,13 @@ public final class Overlay {
         static final float LIFE = 0.9f;
         final float amount;
         final int lane;
+        final String text;
         float age;
 
         Pop(float amount, int lane) {
             this.amount = amount;
             this.lane = lane;
+            this.text = (amount < 0 ? "-" : "+") + Bars.amount(Math.abs(amount));
         }
     }
 
@@ -90,14 +92,26 @@ public final class Overlay {
         }
     };
 
-    private final Map<Integer, Memory> memories = new HashMap<Integer, Memory>();
+    private final IntMap<Memory> memories = new IntMap<Memory>();
     private final List<Shown> shown = new ArrayList<Shown>();
     private final List<Shown> pool = new ArrayList<Shown>();
     private long lastNanos;
     private long frame;
+    private final IntMap.Check<Memory> pruneUnseen = new IntMap.Check<Memory>() {
+        @Override
+        public boolean remove(Memory m) {
+            return m.seen != frame;
+        }
+    };
+
+    public boolean hasMemories() {
+        return !memories.isEmpty();
+    }
 
     public void clear() {
         memories.clear();
+        shown.clear();
+        pool.clear();
         lastNanos = 0;
     }
 
@@ -108,6 +122,7 @@ public final class Overlay {
 
         shown.clear();
         int pooled = 0;
+        int touched = 0;
         float minScale = cfg.keepSizeFar ? 0.6f : 0.12f;
         float fadeFrom = cfg.distance * 0.75f;
         float fadeSpan = cfg.distance - fadeFrom;
@@ -116,7 +131,10 @@ public final class Overlay {
             Target t = targets.get(idx);
             Memory mem = memories.get(t.id);
             if (mem == null) memories.put(t.id, mem = new Memory());
-            mem.seen = frame;
+            if (mem.seen != frame) {
+                mem.seen = frame;
+                touched++;
+            }
             mem.update(t.health, t.max, dt);
             Look look = cfg.look(t.group);
             if (!look.shown || !allowed(cfg, t, mem)) continue;
@@ -145,8 +163,8 @@ public final class Overlay {
                 ? Math.max(0.25f, 1 - (s.depth - fadeFrom) / fadeSpan * 0.75f) : 1;
             shown.add(s);
         }
-        for (Iterator<Memory> it = memories.values().iterator(); it.hasNext(); ) {
-            if (it.next().seen != frame) it.remove();
+        if (touched < memories.size()) {
+            memories.removeIf(pruneUnseen);
         }
 
         if (shown.size() > 1) Collections.sort(shown, NEAR_FIRST);

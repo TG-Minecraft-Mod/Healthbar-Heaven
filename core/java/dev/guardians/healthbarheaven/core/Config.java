@@ -9,6 +9,7 @@ import java.io.OutputStreamWriter;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.EnumMap;
@@ -116,17 +117,26 @@ public final class Config {
         p.setProperty("fade_far", String.valueOf(fadeFar));
         p.setProperty("keep_size_far", String.valueOf(keepSizeFar));
         for (Look l : looks.values()) l.write(p);
+        File part = new File(file.getPath() + ".part");
         try {
             File dir = file.getParentFile();
             if (dir != null) Files.createDirectories(dir.toPath());
             // Written beside the real file first, so a crash can never leave half a file.
-            File part = new File(file.getPath() + ".part");
             try (Writer out = new OutputStreamWriter(new FileOutputStream(part), StandardCharsets.UTF_8)) {
                 p.store(out, "Healthbar Heaven");
             }
-            Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             System.err.println("[Healthbar Heaven] Could not save the settings: " + e);
+            try {
+                Files.deleteIfExists(part.toPath());
+            } catch (IOException ignored) {
+                // Keep the original save error.
+            }
         }
     }
 
@@ -138,7 +148,7 @@ public final class Config {
     static float num(Properties p, String key, float def, float min, float max) {
         try {
             float v = Float.parseFloat(p.getProperty(key, "").trim());
-            return Float.isNaN(v) ? def : Math.max(min, Math.min(max, v));
+            return !Float.isFinite(v) ? def : Math.max(min, Math.min(max, v));
         } catch (NumberFormatException e) {
             return def;
         }

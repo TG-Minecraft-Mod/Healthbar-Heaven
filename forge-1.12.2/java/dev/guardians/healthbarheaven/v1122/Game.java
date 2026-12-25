@@ -4,6 +4,7 @@ import dev.guardians.healthbarheaven.core.Bridge;
 import dev.guardians.healthbarheaven.core.Config;
 import dev.guardians.healthbarheaven.core.Group;
 import dev.guardians.healthbarheaven.core.HealthbarHeaven;
+import dev.guardians.healthbarheaven.core.IntFlags;
 import dev.guardians.healthbarheaven.core.Look;
 import dev.guardians.healthbarheaven.core.Projection;
 import dev.guardians.healthbarheaven.core.Style;
@@ -13,7 +14,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,8 +51,8 @@ public final class Game implements Bridge {
     private static final Map<Class<?>, Integer> TYPE_FLAGS = new IdentityHashMap<Class<?>, Integer>();
     private static final List<Target> TARGETS = new ArrayList<Target>();
     private static final List<Target> TARGET_POOL = new ArrayList<Target>();
-    private static Map<Integer, Boolean> sight = new HashMap<Integer, Boolean>();
-    private static Map<Integer, Boolean> nextSight = new HashMap<Integer, Boolean>();
+    private static IntFlags sight = new IntFlags();
+    private static IntFlags nextSight = new IntFlags();
     private static final FloatBuffer BUFFER = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     private static Vec3d eye = Vec3d.ZERO;
     private static boolean ready;
@@ -85,6 +85,8 @@ public final class Game implements Bridge {
             ready = false;
             sight.clear();
             nextSight.clear();
+            TARGETS.clear();
+            TARGET_POOL.clear();
             HealthbarHeaven.OVERLAY.clear();
         }
         if (!ready || mc.world == null || mc.player == null || !HealthbarHeaven.config().enabled) return;
@@ -123,6 +125,7 @@ public final class Game implements Bridge {
         if (mc.currentScreen instanceof MenuScreen) return;
         try {
             List<Target> targets = targets(mc, cfg, partial);
+            if (targets.isEmpty() && !HealthbarHeaven.OVERLAY.hasMemories()) return;
             GuiCanvas c = new GuiCanvas(mc.fontRenderer);
             c.behind();
             try {
@@ -177,8 +180,18 @@ public final class Game implements Bridge {
             t.hasNameTag = e instanceof EntityPlayer ? e != mc.player
                 : e.hasCustomName() && (e.getAlwaysRenderNameTag() || e == mc.pointedEntity);
             t.looking = false;
-            Boolean seen = sight.get(t.id);
-            if (seen == null) sight.put(t.id, seen = sees(mc, l));
+            boolean seen;
+            if (cfg.when == Config.When.HURT && t.health >= t.max - 0.01f) {
+                seen = false;
+            } else {
+                byte cachedSight = sight.get(t.id);
+                if (cachedSight == IntFlags.ABSENT) {
+                    seen = sees(mc, l);
+                    sight.put(t.id, seen);
+                } else {
+                    seen = cachedSight == IntFlags.TRUE;
+                }
+            }
             t.inSight = seen;
             if (checkLooking && seen && e.getEntityBoundingBox().grow(0.2).calculateIntercept(eye, to) != null) {
                 double d = distance2(e);
@@ -244,17 +257,19 @@ public final class Game implements Bridge {
     private static void updateSight(Minecraft mc) {
         Config cfg = HealthbarHeaven.config();
         double maxDist2 = (double) cfg.distance * cfg.distance;
+        boolean hurtOnly = cfg.when == Config.When.HURT;
         nextSight.clear();
         for (Entity e : mc.world.loadedEntityList) {
             if (!wanted(mc, cfg, e, maxDist2)) continue;
             EntityLivingBase l = (EntityLivingBase) e;
+            if (hurtOnly && l.getHealth() >= l.getMaxHealth() - 0.01f) continue;
             if (!cfg.look(group(l, cfg)).shown) continue;
             int id = e.getEntityId();
-            Boolean old = sight.get(id);
+            byte old = sight.get(id);
             boolean due = (id + ticks) % SIGHT_TICKS == 0;
-            nextSight.put(id, old == null || due ? sees(mc, e) : old);
+            nextSight.put(id, old == IntFlags.ABSENT || due ? sees(mc, e) : old == IntFlags.TRUE);
         }
-        Map<Integer, Boolean> swap = sight;
+        IntFlags swap = sight;
         sight = nextSight;
         nextSight = swap;
     }

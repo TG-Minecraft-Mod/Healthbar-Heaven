@@ -262,6 +262,42 @@ public final class CoreTest {
         pic.fills = 0;
         o.render(pic, c, list, p, 440000000L);
         check("off-screen mobs culled, ahead shown", pic.fills > 0 && pic.fills < 20);
+
+        // Primitive IntFlags & IntMap stress test (key 0, negative keys, resize, backward-shift removeIf)
+        IntFlags flags = new IntFlags();
+        check("intflags empty", flags.get(0) == IntFlags.ABSENT && flags.get(42) == IntFlags.ABSENT);
+        flags.put(0, true);
+        flags.put(-7, false);
+        for (int i = 1; i <= 200; i++) flags.put(i * 13, (i & 1) == 0);
+        boolean flagsOk = flags.get(0) == IntFlags.TRUE && flags.get(-7) == IntFlags.FALSE;
+        for (int i = 1; i <= 200; i++) flagsOk &= flags.get(i * 13) == ((i & 1) == 0 ? IntFlags.TRUE : IntFlags.FALSE);
+        flags.clear();
+        flagsOk &= flags.get(0) == IntFlags.ABSENT && flags.get(13) == IntFlags.ABSENT;
+        check("intflags roundtrip & clear", flagsOk);
+
+        IntMap<Integer> imap = new IntMap<Integer>();
+        java.util.HashMap<Integer, Integer> ref = new java.util.HashMap<Integer, Integer>();
+        java.util.Random rng = new java.util.Random(42);
+        for (int i = 0; i < 400; i++) {
+            int k = i == 0 ? 0 : (rng.nextInt(1000) - 500);
+            imap.put(k, i);
+            ref.put(k, i);
+        }
+        imap.removeIf(new IntMap.Check<Integer>() {
+            @Override
+            public boolean remove(Integer v) {
+                return (v & 1) == 0;
+            }
+        });
+        ref.values().removeIf(v -> (v & 1) == 0);
+        boolean mapOk = imap.size() == ref.size();
+        for (java.util.Map.Entry<Integer, Integer> e : ref.entrySet()) {
+            mapOk &= e.getValue().equals(imap.get(e.getKey()));
+        }
+        check("intmap removeIf matches HashMap", mapOk);
+        java.util.Properties inf = new java.util.Properties();
+        inf.setProperty("x", "Infinity");
+        check("config rejects infinity", Config.num(inf, "x", 5f, 0f, 10f) == 5f);
     }
 
     static void styles(File out) throws Exception {
