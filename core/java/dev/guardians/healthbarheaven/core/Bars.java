@@ -1,7 +1,5 @@
 package dev.guardians.healthbarheaven.core;
 
-import java.util.Locale;
-
 /** Draws one health display around the point 0,0. Shapes use tenths of a unit so they stay smooth when scaled. */
 public final class Bars {
     private static final int DARK = 0x15171C;
@@ -18,6 +16,57 @@ public final class Bars {
         {"0111110", "1111111", "1001001", "1111111", "0111110", "0101010"},
         {"0011100", "0011100", "1111111", "1011101", "0011100", "0010100"},
     };
+
+    // Precomputed sprite bitmasks and row bounds: index 0..3 = ICONS, 4 = HEART.
+    private static final int HEART_SPRITE = 4;
+    private static final int[][] SPRITE_MASK = new int[5][6];
+    private static final int[][] SPRITE_FIRST = new int[5][6];
+    private static final int[][] SPRITE_LAST = new int[5][6];
+
+    // Precomputed 30x30 ring geometry: 0 = outside, 1 = border, 2 = arc.
+    private static final byte[] RING_BASE = new byte[900];
+    private static final double[] RING_TURN = new double[900];
+    private static final int[] RING_LEFT = new int[30];
+    private static final int[] RING_RIGHT = new int[30];
+
+    static {
+        for (int s = 0; s < 5; s++) {
+            String[] map = s == HEART_SPRITE ? HEART : ICONS[s];
+            for (int r = 0; r < 6; r++) {
+                String row = map[r];
+                int mask = 0;
+                for (int col = 0; col < 7; col++) {
+                    if (row.charAt(col) == '1') mask |= 1 << col;
+                }
+                SPRITE_MASK[s][r] = mask;
+                SPRITE_FIRST[s][r] = row.indexOf('1');
+                SPRITE_LAST[s][r] = row.lastIndexOf('1');
+            }
+        }
+        for (int row = 0; row < 30; row++) {
+            int y = row - 15;
+            double cy = y + 0.5;
+            int left = 30, right = 0;
+            for (int col = 0; col < 30; col++) {
+                int x = col - 15;
+                double cx = x + 0.5;
+                double r = Math.sqrt(cx * cx + cy * cy);
+                int idx = row * 30 + col;
+                if (r > 15.2) continue;
+                if (col < left) left = col;
+                right = col + 1;
+                if (r > 13.6 || r < 9.4) {
+                    RING_BASE[idx] = 1;
+                } else {
+                    RING_BASE[idx] = 2;
+                    double turn = Math.atan2(cx, -cy) / (Math.PI * 2);
+                    RING_TURN[idx] = turn < 0 ? turn + 1 : turn;
+                }
+            }
+            RING_LEFT[row] = left;
+            RING_RIGHT[row] = right;
+        }
+    }
 
     private Bars() {
     }
@@ -39,6 +88,7 @@ public final class Bars {
         int col = look.colorAt(f);
         float back = a * look.backOpacity;
 
+        String safeName = name == null ? "" : name;
         boolean label = look.showName && !s.hasName();
         boolean number = look.showNumber && !s.hasNumber();
         // The point 0,0 is the bottom middle, so a taller style grows upwards and never covers the head.
@@ -52,10 +102,10 @@ public final class Bars {
                 segments(c, look.width, f, t, g, col, a, back);
                 break;
             case HEARTS:
-                symbols(c, HEART, look.width, f, t, col, a, back);
+                symbols(c, HEART_SPRITE, look.width, f, t, col, a, back);
                 break;
             case ICONS:
-                symbols(c, ICONS[look.group.ordinal()], look.width, f, t, col, a, back);
+                symbols(c, look.group.ordinal(), look.width, f, t, col, a, back);
                 break;
             case RING:
                 ring(c, health, f, t, col, a, back);
@@ -67,10 +117,10 @@ public final class Bars {
                 dots(c, look.width, f, t, col, a, back);
                 break;
             default:
-                frame(c, look.width, name, health, max, absorb, f, t, g, col, a, back);
+                frame(c, look.width, safeName, health, max, absorb, f, t, g, col, a, back);
                 break;
         }
-        if (label) centered(c, name, 0, -s.top - 9, 0.8f, WHITE, a);
+        if (label) centered(c, safeName, 0, -s.top - 9, 0.8f, WHITE, a);
         if (number) centered(c, amounts(health, max, absorb), 0, s.bottom + 2, 0.8f, WHITE, a);
         c.pop();
     }
@@ -105,16 +155,17 @@ public final class Bars {
     private static void segments(Canvas c, float w, float f, float t, float g, int col, float a, float back) {
         int half = Math.round(440 * w);
         int gap = 13;
+        int cCol = argb(col, a), cWhite = argb(WHITE, a), cEmpty = argb(EMPTY, back), cShine = argb(WHITE, a * 0.35f);
         begin(c);
         c.fill(-half - 20, -60, half + 20, 60, argb(DARK, back));
-        int lit = cells(f);
+        int lit = cells(f), trailCells = cells(t);
         for (int i = 0; i < 10; i++) {
             int x1 = -half + (half * 2 + gap) * i / 10;
             int x2 = -half + (half * 2 + gap) * (i + 1) / 10 - gap;
             boolean on = i < lit;
-            boolean lost = !on && i < cells(t);
-            c.fill(x1, -40, x2, 40, on ? argb(col, a) : lost ? argb(WHITE, a) : argb(EMPTY, back));
-            if (on) c.fill(x1, -40, x2, -20, argb(WHITE, a * 0.35f));
+            boolean lost = !on && i < trailCells;
+            c.fill(x1, -40, x2, 40, on ? cCol : lost ? cWhite : cEmpty);
+            if (on) c.fill(x1, -40, x2, -20, cShine);
         }
         if (g > 0) c.fill(-half, 20, -half + Math.round(half * 2 * g), 40, argb(GOLD, a));
         end(c);
@@ -125,39 +176,54 @@ public final class Bars {
         return (int) Math.ceil(fraction * 10 - 0.001f);
     }
 
-    private static void symbols(Canvas c, String[] map, float w, float f, float t, int col, float a, float back) {
+    private static void symbols(Canvas c, int sprite, float w, float f, float t, int col, float a, float back) {
         final int px = 24;
         int size = 7 * px;
         int pitch = Math.round(200 * w);
         int left = -(pitch * 4 + size) / 2;
-        int top = -map.length * px / 2;
+        int top = -6 * px / 2;
+        int[] masks = SPRITE_MASK[sprite];
+        int[] firsts = SPRITE_FIRST[sprite];
+        int[] lasts = SPRITE_LAST[sprite];
+        int cDark = argb(DARK, back), cCol = argb(col, a), cWhite = argb(WHITE, a), cEmpty = argb(EMPTY, back);
+        int cShine = sprite == HEART_SPRITE ? argb(WHITE, a * 0.5f) : 0;
         begin(c);
         for (int i = 0; i < 5; i++) {
             int x = left + i * pitch;
             int lit = columns(f, i);
             int lost = columns(t, i);
-            for (int r = 0; r < map.length; r++) {
-                int first = map[r].indexOf('1');
-                int last = map[r].lastIndexOf('1');
-                c.fill(x + first * px - 10, top + r * px - 10, x + (last + 1) * px + 10, top + (r + 1) * px + 10, argb(DARK, back));
+            for (int r = 0; r < 6; r++) {
+                int y = top + r * px;
+                c.fill(x + firsts[r] * px - 10, y - 10, x + (lasts[r] + 1) * px + 10, y + px + 10, cDark);
             }
-            for (int r = 0; r < map.length; r++) {
+            boolean uniform = lit >= 7 || lost <= 0;
+            int uniformColor = lit >= 7 ? cCol : cEmpty;
+            for (int r = 0; r < 6; r++) {
+                int mask = masks[r];
+                int y = top + r * px;
                 int run = 0;
                 while (run < 7) {
-                    if (map[r].charAt(run) == '0') {
+                    if ((mask & (1 << run)) == 0) {
                         run++;
                         continue;
                     }
-                    int kind = run < lit ? 2 : run < lost ? 1 : 0;
-                    int stop = run + 1;
-                    while (stop < 7 && map[r].charAt(stop) == '1' && (stop < lit ? 2 : stop < lost ? 1 : 0) == kind) stop++;
-                    int color = kind == 2 ? argb(col, a) : kind == 1 ? argb(WHITE, a) : argb(EMPTY, back);
-                    c.fill(x + run * px, top + r * px, x + stop * px, top + (r + 1) * px, color);
-                    run = stop;
+                    if (uniform) {
+                        int stop = run + 1;
+                        while (stop < 7 && (mask & (1 << stop)) != 0) stop++;
+                        c.fill(x + run * px, y, x + stop * px, y + px, uniformColor);
+                        run = stop;
+                    } else {
+                        int kind = run < lit ? 2 : run < lost ? 1 : 0;
+                        int stop = run + 1;
+                        while (stop < 7 && (mask & (1 << stop)) != 0 && (stop < lit ? 2 : stop < lost ? 1 : 0) == kind) stop++;
+                        int color = kind == 2 ? cCol : kind == 1 ? cWhite : cEmpty;
+                        c.fill(x + run * px, y, x + stop * px, y + px, color);
+                        run = stop;
+                    }
                 }
             }
-            if (lit >= 2 && map == HEART) {
-                c.fill(x + px, top + px, x + 2 * px, top + 2 * px, argb(WHITE, a * 0.5f));
+            if (lit >= 2 && sprite == HEART_SPRITE) {
+                c.fill(x + px, top + px, x + 2 * px, top + 2 * px, cShine);
             }
         }
         end(c);
@@ -169,19 +235,30 @@ public final class Bars {
     }
 
     private static void ring(Canvas c, float health, float f, float t, int col, float a, float back) {
+        int cCol = argb(col, a), cWhite = argb(WHITE, a), cEmpty = argb(EMPTY, back), cDark = argb(DARK, back);
         begin(c);
         // Rows of one unit; equal neighbours are joined so a ring stays cheap to draw.
-        for (int y = -15; y < 15; y++) {
-            int x = -15;
-            while (x < 15) {
-                int kind = ringKind(x, y, f, t);
+        for (int row = 0; row < 30; row++) {
+            int end = RING_RIGHT[row];
+            if (end == 0) continue;
+            int base = row * 30;
+            int y = (row - 15) * 10;
+            int x = RING_LEFT[row];
+            int kind = ringKind(base + x, f, t);
+            while (x < end) {
                 int stop = x + 1;
-                while (stop < 15 && ringKind(stop, y, f, t) == kind) stop++;
+                int nextKind = 0;
+                while (stop < end) {
+                    nextKind = ringKind(base + stop, f, t);
+                    if (nextKind != kind) break;
+                    stop++;
+                }
                 if (kind > 0) {
-                    int color = kind == 4 ? argb(col, a) : kind == 3 ? argb(WHITE, a) : kind == 2 ? argb(EMPTY, back) : argb(DARK, back);
-                    c.fill(x * 10, y * 10, stop * 10, y * 10 + 10, color);
+                    int color = kind == 4 ? cCol : kind == 3 ? cWhite : kind == 2 ? cEmpty : cDark;
+                    c.fill((x - 15) * 10, y, (stop - 15) * 10, y + 10, color);
                 }
                 x = stop;
+                kind = nextKind;
             }
         }
         end(c);
@@ -189,13 +266,10 @@ public final class Bars {
         centered(c, text, 0, -4, text.length() > 2 ? 0.7f : 1f, WHITE, a);
     }
 
-    private static int ringKind(int x, int y, float f, float t) {
-        double cx = x + 0.5, cy = y + 0.5;
-        double r = Math.sqrt(cx * cx + cy * cy);
-        if (r > 15.2) return 0;
-        if (r > 13.6 || r < 9.4) return 1;
-        double turn = Math.atan2(cx, -cy) / (Math.PI * 2);
-        if (turn < 0) turn += 1;
+    private static int ringKind(int idx, float f, float t) {
+        byte base = RING_BASE[idx];
+        if (base != 2) return base;
+        double turn = RING_TURN[idx];
         return turn < f ? 4 : turn < t ? 3 : 2;
     }
 
@@ -203,19 +277,21 @@ public final class Bars {
         String now = amount(health);
         String rest = " / " + amount(max) + (absorb > 0 ? " +" + amount(absorb) : "");
         float small = 0.75f;
-        float total = c.textWidth(now) * 1.2f + c.textWidth(rest) * small;
+        float nowW = c.textWidth(now) * 1.2f;
+        float total = nowW + c.textWidth(rest) * small;
         textAt(c, now, -total / 2, -5, 1.2f, col, a);
-        textAt(c, rest, -total / 2 + c.textWidth(now) * 1.2f, -2, small, 0xC9CED8, a);
+        textAt(c, rest, -total / 2 + nowW, -2, small, 0xC9CED8, a);
     }
 
     private static void dots(Canvas c, float w, float f, float t, int col, float a, float back) {
         int pitch = Math.round(90 * w);
+        int cDark = argb(DARK, back), cCol = argb(col, a), cWhite = argb(WHITE, a), cEmpty = argb(EMPTY, back);
         begin(c);
         int lit = cells(f), lost = cells(t);
         for (int i = 0; i < 10; i++) {
             int x = Math.round((i - 4.5f) * pitch);
-            disc(c, x, 45, argb(DARK, back));
-            disc(c, x, 33, i < lit ? argb(col, a) : i < lost ? argb(WHITE, a) : argb(EMPTY, back));
+            disc(c, x, 45, cDark);
+            disc(c, x, 33, i < lit ? cCol : i < lost ? cWhite : cEmpty);
         }
         end(c);
     }
@@ -249,10 +325,18 @@ public final class Bars {
 
     /** Shortens a text until it fits. */
     static String fit(Canvas c, String text, float width) {
+        if (text.isEmpty() || width <= 0) return "";
         if (c.textWidth(text) <= width) return text;
-        String s = text;
-        while (s.length() > 0 && c.textWidth(s + "..") > width) s = s.substring(0, s.length() - 1);
-        return s.isEmpty() ? "" : s.trim() + "..";
+        if (c.textWidth("..") > width) return "";
+        int lo = 0, hi = text.length() - 1;
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            if (c.textWidth(text.substring(0, mid) + "..") <= width) lo = mid;
+            else hi = mid - 1;
+        }
+        if (lo == 0) return "";
+        String trimmed = text.substring(0, lo).trim();
+        return trimmed.isEmpty() ? "" : trimmed + "..";
     }
 
     static void centered(Canvas c, String text, float x, float y, float scale, int rgb, float a) {
@@ -296,8 +380,12 @@ public final class Bars {
     }
 
     private static String trim(float v) {
-        String s = String.format(Locale.ROOT, "%.1f", v);
-        return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
+        if (!Float.isFinite(v) || Math.abs(v) > 1e15f) return Float.toString(v);
+        long tenths = Math.round(v * 10.0);
+        long whole = tenths / 10;
+        long frac = Math.abs(tenths % 10);
+        if (frac == 0) return Long.toString(whole);
+        return (tenths < 0 && whole == 0 ? "-0." : whole + ".") + frac;
     }
 
     static float clamp(float v) {

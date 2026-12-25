@@ -23,6 +23,7 @@ public final class Overlay {
         float holdTrail;
         float sinceChange = 999f;
         long seen;
+        int nextLane;
         final List<Pop> pops = new ArrayList<Pop>();
 
         void update(float now, float max, float dt) {
@@ -34,7 +35,7 @@ public final class Overlay {
             float diff = now - health;
             if (Math.abs(diff) > 0.05f) {
                 if (pops.size() >= MAX_POPS) pops.remove(0);
-                pops.add(new Pop(diff, pops.size()));
+                pops.add(new Pop(diff, nextLane++));
                 if (diff < 0) {
                     if (trail < health) trail = health;
                     holdTrail = 0.35f;
@@ -90,11 +91,14 @@ public final class Overlay {
     };
 
     private final Map<Integer, Memory> memories = new HashMap<Integer, Memory>();
+    private final List<Shown> shown = new ArrayList<Shown>();
+    private final List<Shown> pool = new ArrayList<Shown>();
     private long lastNanos;
     private long frame;
 
     public void clear() {
         memories.clear();
+        lastNanos = 0;
     }
 
     public void render(Canvas c, Config cfg, List<Target> targets, Projection view, long nanos) {
@@ -102,8 +106,14 @@ public final class Overlay {
         lastNanos = nanos;
         frame++;
 
-        List<Shown> shown = new ArrayList<Shown>();
-        for (Target t : targets) {
+        shown.clear();
+        int pooled = 0;
+        float minScale = cfg.keepSizeFar ? 0.6f : 0.12f;
+        float fadeFrom = cfg.distance * 0.75f;
+        float fadeSpan = cfg.distance - fadeFrom;
+        float screenW = view.width(), screenH = view.height();
+        for (int idx = 0, n = targets.size(); idx < n; idx++) {
+            Target t = targets.get(idx);
             Memory mem = memories.get(t.id);
             if (mem == null) memories.put(t.id, mem = new Memory());
             mem.seen = frame;
@@ -112,24 +122,34 @@ public final class Overlay {
             if (!look.shown || !allowed(cfg, t, mem)) continue;
             double above = look.height + (t.hasNameTag ? NAME_TAG_BLOCKS : 0);
             if (!view.project(t.x, t.y + above, t.z)) continue;
-            Shown s = new Shown();
+            float scale = Math.max(minScale, Math.min(1.6f, view.unitsPerBlock() * BLOCKS_PER_UNIT)) * look.size;
+            float halfW = (halfWidth(look) + (cfg.damageNumbers ? 40 : 8)) * scale;
+            float topH = (Bars.heightOf(look) + (cfg.damageNumbers ? 28 : 8)) * scale;
+            float bottomH = 12 * scale;
+            if (view.x + halfW < 0 || view.x - halfW > screenW || view.y + bottomH < 0 || view.y - topH > screenH) continue;
+            Shown s;
+            if (pooled < pool.size()) {
+                s = pool.get(pooled++);
+            } else {
+                s = new Shown();
+                pool.add(s);
+                pooled++;
+            }
             s.target = t;
             s.memory = mem;
             s.x = view.x;
             s.y = view.y;
             s.depth = view.depth;
-            float scale = view.unitsPerBlock() * BLOCKS_PER_UNIT;
-            s.scale = Math.max(cfg.keepSizeFar ? 0.6f : 0.12f, Math.min(1.6f, scale)) * look.size;
-            float fadeFrom = cfg.distance * 0.75f;
+            s.scale = scale;
             s.alpha = cfg.fadeFar && s.depth > fadeFrom
-                ? Math.max(0.25f, 1 - (s.depth - fadeFrom) / (cfg.distance - fadeFrom) * 0.75f) : 1;
+                ? Math.max(0.25f, 1 - (s.depth - fadeFrom) / fadeSpan * 0.75f) : 1;
             shown.add(s);
         }
         for (Iterator<Memory> it = memories.values().iterator(); it.hasNext(); ) {
             if (it.next().seen != frame) it.remove();
         }
 
-        Collections.sort(shown, NEAR_FIRST);
+        if (shown.size() > 1) Collections.sort(shown, NEAR_FIRST);
         for (int i = Math.min(shown.size(), cfg.maxBars) - 1; i >= 0; i--) {
             Shown s = shown.get(i);
             Target t = s.target;

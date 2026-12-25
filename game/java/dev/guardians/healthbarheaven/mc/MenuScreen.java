@@ -118,12 +118,13 @@ public final class MenuScreen extends Screen implements Menu.Host {
     //#if MC>=1.21.9
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubled) {
-        return menu.mouseDown(e.x(), e.y(), e.button()) || super.mouseClicked(e, doubled);
+        int button = e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT ? 0 : 1;
+        return menu.mouseDown(e.x(), e.y(), button) || super.mouseClicked(e, doubled);
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent e) {
-        menu.mouseUp();
+        if (e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT) menu.mouseUp();
         return super.mouseReleased(e);
     }
 
@@ -139,7 +140,7 @@ public final class MenuScreen extends Screen implements Menu.Host {
 
     @Override
     public boolean charTyped(CharacterEvent e) {
-        return menu.typed((char) e.codepoint()) || super.charTyped(e);
+        return (e.codepoint() < 128 && menu.typed((char) e.codepoint())) || super.charTyped(e);
     }
     //#endif
 

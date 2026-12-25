@@ -42,7 +42,7 @@ public class Build {
         new Part("v263", "26.3", "26.3"),
         new Part("v2641", "26.4", "26.4.1"));
 
-    static final String VERSION = "0.1.0";
+    static final String VERSION = "0.1.1";
     static final String BASE = "dev/guardians/healthbarheaven/";
     static final String[] LIBS = {
         "https://maven.fabricmc.net/|net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7",
