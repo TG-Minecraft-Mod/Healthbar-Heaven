@@ -1,0 +1,29 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+[[mods]]
+modId = "healthbar_heaven"
+version = "${VERSION}"
+displayName = "Healthbar Heaven"
+authors = "TG"
+logoFile = "assets/healthbar_heaven/icon.png"
+iconFile = "assets/healthbar_heaven/icon.png"
+description = '''Health bars above mobs and players, in eight styles you can shape, size and colour.'''
+
+[[mixins]]
+config = "healthbar_heaven.mixins.json"
+
+[[dependencies.healthbar_heaven]]
+modId = "neoforge"
+type = "required"
+versionRange = "[20.2,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.healthbar_heaven]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.20.2,26.5)"
+ordering = "NONE"
+side = "CLIENT"

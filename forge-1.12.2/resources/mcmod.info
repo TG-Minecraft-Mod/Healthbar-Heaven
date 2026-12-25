@@ -1,0 +1,11 @@
+[
+  {
+    "modid": "healthbar_heaven",
+    "name": "Healthbar Heaven",
+    "description": "Health bars above every mob and player, in the style and colour you like.",
+    "version": "${VERSION}",
+    "mcversion": "1.12.2",
+    "authorList": ["TG"],
+    "logoFile": "assets/healthbar_heaven/icon.png"
+  }
+]

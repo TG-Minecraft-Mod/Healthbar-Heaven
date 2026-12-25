@@ -1,0 +1,25 @@
+modLoader = "javafml"
+loaderVersion = "${LOADER}"
+license = "MIT"
+
+[[mods]]
+modId = "healthbar_heaven"
+version = "${VERSION}"
+displayName = "Healthbar Heaven"
+authors = "TG"
+logoFile = "assets/healthbar_heaven/icon.png"
+description = '''Health bars above mobs and players, in eight styles you can shape, size and colour.'''
+displayTest = "IGNORE_ALL_VERSION"
+[[dependencies.healthbar_heaven]]
+modId = "forge"
+mandatory = true
+versionRange = "${LOADER}"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.healthbar_heaven]]
+modId = "minecraft"
+mandatory = true
+versionRange = "${MINECRAFT}"
+ordering = "NONE"
+side = "CLIENT"

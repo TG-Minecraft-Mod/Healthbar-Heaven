@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "quilt_loader": {
+    "group": "dev.guardians",
+    "id": "healthbar_heaven",
+    "version": "${VERSION}",
+    "metadata": {
+      "name": "Healthbar Heaven",
+      "description": "Health bars above mobs and players, in eight styles you can shape, size and colour.",
+      "contributors": { "TG": "Author" },
+      "license": "MIT",
+      "icon": "assets/healthbar_heaven/icon.png"
+    },
+    "intermediate_mappings": "net.fabricmc:intermediary",
+    "entrypoints": {
+      "modmenu": ["dev.guardians.healthbarheaven.fabric.ModMenuEntry"]
+    },
+    "depends": [
+      { "id": "quilt_loader", "versions": ">=0.26.0" },
+      { "id": "minecraft", "versions": ">=26.1 <26.5" }
+    ]
+  },
+  "minecraft": { "environment": "client" },
+  "mixin": ["healthbar_heaven.mixins.json"]
+}

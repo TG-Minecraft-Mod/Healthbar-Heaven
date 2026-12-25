@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: input
+    id: mod
+    attributes:
+      label: Mod file name
+      placeholder: healthbar_heaven-fabric-quilt-0.1.0-mc26.1-26.4.1.jar
+    validations:
+      required: true
+  - type: input
+    id: minecraft
+    attributes:
+      label: Minecraft version
+      placeholder: 26.4.1
+    validations:
+      required: true
+  - type: input
+    id: loader
+    attributes:
+      label: Loader and version
+      placeholder: Fabric Loader 0.20.1
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Say which mob and which style. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Your config/healthbar_heaven.properties
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Crash report or latest.log
+      description: Remove anything private first, such as your user name in file paths.
+      render: text
