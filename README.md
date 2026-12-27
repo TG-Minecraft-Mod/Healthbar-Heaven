@@ -26,12 +26,12 @@ A client-side Minecraft mod for Fabric, Quilt, Forge and NeoForge.
 | Your loader | Minecraft | File name contains |
 |---|---|---|
 | Fabric or Quilt | 1.14 to 1.21.11 | `fabric-quilt` and `mc1.14-1.21.11` |
-| Fabric or Quilt | 26.1 to 26.4.1 | `fabric-quilt` and `mc26.1-26.4.1` |
-| NeoForge | 1.20.2 to 26.4.1 | `neoforge` |
+| Fabric or Quilt | 26.1 and above | `fabric-quilt` and `mc26.1` |
+| NeoForge | 1.20.2 and above | `neoforge` |
 | Forge | 1.12.2 | `forge` and `mc1.12.2` |
 | Forge | 1.16.5 | `forge` and `mc1.16.5` |
 | Forge | 1.17.1 to 1.20.4 | `forge` and `mc1.17.1-1.20.4` |
-| Forge | 1.20.6 to 26.4.1 | `forge` and `mc1.20.6-26.4.1` |
+| Forge | 1.20.6 and above | `forge` and `mc1.20.6` |
 
 Fabric API and QSL are not needed. Servers do not need the mod. There is no Forge file for 1.13 to 1.15.
 
