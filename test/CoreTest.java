@@ -263,6 +263,20 @@ public final class CoreTest {
         o.render(pic, c, list, p, 440000000L);
         check("off-screen mobs culled, ahead shown", pic.fills > 0 && pic.fills < 20);
 
+        c.when = Config.When.FIGHT;
+        o.clear();
+        ahead.hurt = true;
+        o.render(pic, c, list, p, 500000000L);
+        ahead.hurt = false;
+        pic.fills = 0;
+        o.render(pic, c, list, p, 750000000L);
+        check("first seen mid-hit stays visible in combat", pic.fills > 0);
+        for (int i = 1; i <= 24; i++) {
+            pic.fills = 0;
+            o.render(pic, c, list, p, 750000000L + i * 250000000L);
+        }
+        check("combat bar expires without more hits", pic.fills == 0);
+
         // Primitive IntFlags & IntMap stress test (key 0, negative keys, resize, backward-shift removeIf)
         IntFlags flags = new IntFlags();
         check("intflags empty", flags.get(0) == IntFlags.ABSENT && flags.get(42) == IntFlags.ABSENT);

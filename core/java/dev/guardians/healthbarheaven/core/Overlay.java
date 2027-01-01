@@ -136,6 +136,8 @@ public final class Overlay {
                 touched++;
             }
             mem.update(t.health, t.max, dt);
+            // A target may already be hurt when first seen, or absorb the entire hit.
+            if (t.hurt) mem.sinceChange = 0;
             Look look = cfg.look(t.group);
             if (!look.shown || !allowed(cfg, t, mem)) continue;
             double above = look.height + (t.hasNameTag ? NAME_TAG_BLOCKS : 0);
@@ -201,7 +203,7 @@ public final class Overlay {
             case LOOKING:
                 return t.looking;
             case FIGHT:
-                return t.hurt || mem.sinceChange < FIGHT_SECONDS;
+                return mem.sinceChange < FIGHT_SECONDS;
             default:
                 return true;
         }
